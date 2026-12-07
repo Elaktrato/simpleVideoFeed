@@ -9,6 +9,7 @@ A small, self-hosted YouTube feed for people who want to watch their channels **
 - Videos keep playing while you browse. A player bar at the bottom shows progress; tap it for the full-screen player with ⏮ ⏯ ⏭, **✓ Done** and an **Up next** list you can reorder or remove.
 - **Play next** plays a video right after the current one. **+ Queue** adds it to the end. Lock-screen and headphone controls work too.
 - Changed your mind about a channel? Tap **Unfollow** next to its name in the player, or in a video's **⋯** menu. The video you're watching finishes; the rest of that channel disappears. Re-adding it on the Channels page brings it back.
+- Subtitles in Japanese, Mandarin and Lithuanian, when the creator uploaded them (never YouTube's automatic captions). Tap **CC** in the player; your choice is remembered for the next videos that have it.
 - Videos are deleted automatically: watched ones after a day, everything 14 days after upload.
 
 ## Run it with Portainer
@@ -56,6 +57,7 @@ Some servers get "Sign in to confirm you're not a bot" errors. If that happens:
 - Every channel's public RSS feed is checked every `POLL_MINUTES`. No API key is needed. Shorts and live streams are skipped (Shorts can be turned on per channel).
 - When you add a channel, its last 7 days of uploads are pulled in. Nothing older than a week is ever shown.
 - Videos download one at a time as H.264/AAC MP4 (≤ `MAX_HEIGHT`) so they play on phones and laptops.
+- Creator-uploaded subtitles in the three languages above are fetched after a video downloads (only when no video is waiting) and stored in `/data/subs`. If YouTube refuses them, the app retries twice and then gives up; the video itself is never held up.
 - "Watched" means you played 90% of it or tapped **✓**. Playback position is saved, so you can resume on another device.
 
 ## Versions and branches

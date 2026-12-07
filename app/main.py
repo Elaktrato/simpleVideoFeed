@@ -96,7 +96,7 @@ def create_app(
     async def download_loop():
         while True:
             try:
-                did = await asyncio.to_thread(_with_db, lambda c: jobs.download_one(c, settings, yt, now()))
+                did = await asyncio.to_thread(_with_db, lambda c: jobs.work_once(c, settings, yt, now()))
             except Exception:
                 log.exception("download loop error")
                 did = False
@@ -113,7 +113,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        for d in (settings.data_dir, settings.videos_dir, settings.thumbs_dir):
+        for d in (settings.data_dir, settings.videos_dir, settings.thumbs_dir, settings.subs_dir):
             d.mkdir(parents=True, exist_ok=True)
         c = open_db()
         init_db(c)
@@ -206,6 +206,15 @@ def create_app(
                 "duration": r["duration_s"],
                 "ready": r["status"] == "ready" and r["file_path"] is not None,
                 "src": f"/media/{r['youtube_video_id']}.mp4" if r["file_path"] else None,
+                "subs": [
+                    {
+                        "lang": s["lang"],
+                        "group": youtube.subtitle_group(s["lang"]) or s["lang"],
+                        "label": s["label"],
+                        "src": f"/subs/{r['youtube_video_id']}/{s['lang']}.vtt",
+                    }
+                    for s in repo.subtitles_for(conn, r["id"])
+                ],
             }
             for r in repo.queue_list(conn)
         ]
@@ -270,6 +279,16 @@ def create_app(
         if v is None or not v["file_path"] or not Path(v["file_path"]).is_file():
             return _err(404, "Not downloaded")
         return FileResponse(v["file_path"], media_type="video/mp4")
+
+    @app.get("/subs/{yid}/{lang}.vtt")
+    def subs(yid: str, lang: str, conn=Depends(db)):
+        v = repo.get_video_by_yid(conn, yid) if _YID.match(yid) and _YID.match(lang) else None
+        row = None
+        if v is not None:
+            row = next((s for s in repo.subtitles_for(conn, v["id"]) if s["lang"] == lang), None)
+        if row is None or not Path(row["path"]).is_file():
+            return _err(404, "No subtitles")
+        return FileResponse(row["path"], media_type="text/vtt")
 
     @app.get("/thumbs/{yid}.jpg")
     def thumb(yid: str):

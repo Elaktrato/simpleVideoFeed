@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -26,6 +26,57 @@ class ChannelInfo:
 class VideoMeta:
     duration_s: int | None
     live_status: str | None
+    subtitle_langs: list[str] = field(default_factory=list)
+
+
+# Creator-uploaded subtitle languages we keep: (label, yt-dlp keys in order of preference).
+# The list order is the order they are offered in.
+WANTED_SUBS: list[tuple[str, tuple[str, ...]]] = [
+    ("日本語", ("ja",)),
+    ("中文 (简体)", ("zh-Hans", "zh-CN", "zh-SG")),
+    ("中文 (繁體)", ("zh-Hant", "zh-TW", "zh-HK")),
+    ("中文", ("zh",)),
+    ("Lietuvių", ("lt",)),
+]
+
+
+def _subtitle_entry(key: str) -> tuple[int, int] | None:
+    """(group index, preference) for a yt-dlp subtitle key, or None if it isn't wanted.
+
+    Exact keys first; named tracks (yt-dlp keys like "ja-<name>" / "zh-Hant-<name>") match by the
+    longest known prefix, so "zh-Hant-x" is Traditional and not the bare "zh" group.
+    """
+    if key.endswith("-orig"):  # yt-dlp's marker for auto-generated "original language" captions
+        return None
+    best = None
+    for gi, (_, keys) in enumerate(WANTED_SUBS):
+        for pi, k in enumerate(keys):
+            if key == k:
+                return (gi, pi)
+            if key.startswith(k + "-") and (best is None or len(k) > best[2]):
+                best = (gi, len(keys) + pi, len(k))
+    return best[:2] if best else None
+
+
+def pick_subtitle_langs(subtitles: dict | None) -> list[tuple[str, str]]:
+    """Pick (yt_key, label) pairs from yt-dlp's *manual* subtitles dict, one key per label."""
+    chosen: dict[int, tuple[int, str]] = {}
+    for key in subtitles or {}:
+        e = _subtitle_entry(key)
+        if e and (e[0] not in chosen or e[1] < chosen[e[0]][0]):
+            chosen[e[0]] = (e[1], key)
+    return [(chosen[gi][1], WANTED_SUBS[gi][0]) for gi in sorted(chosen)]
+
+
+def subtitle_group(key: str) -> str | None:
+    """Stable id of the language group a key belongs to (its first key), e.g. zh-CN -> zh-Hans."""
+    e = _subtitle_entry(key)
+    return WANTED_SUBS[e[0]][1][0] if e else None
+
+
+def subtitle_label(key: str) -> str | None:
+    e = _subtitle_entry(key)
+    return WANTED_SUBS[e[0]][0] if e else None
 
 
 log = logging.getLogger(__name__)
@@ -117,7 +168,12 @@ def fetch_meta(video_id: str, cookies_file: str | None) -> VideoMeta:
     except Exception as e:
         raise YouTubeError(str(e)) from e
     dur = info.get("duration")
-    return VideoMeta(duration_s=int(dur) if dur else None, live_status=info.get("live_status"))
+    return VideoMeta(
+        duration_s=int(dur) if dur else None,
+        live_status=info.get("live_status"),
+        # Manual subtitles only: automatic_captions are deliberately ignored.
+        subtitle_langs=[k for k, _ in pick_subtitle_langs(info.get("subtitles"))],
+    )
 
 
 def download_thumbnail(url: str, dest: Path) -> None:
@@ -156,6 +212,32 @@ def ydl_download_opts(video_id: str, videos_dir: Path, max_height: int, cookies_
         "noplaylist": True,
         "outtmpl": str(videos_dir / "%(id)s.%(ext)s"),
     }
+
+
+def download_subtitles(
+    video_id: str, keys: list[str], subs_dir: Path, cookies_file: str | None
+) -> dict[str, Path]:
+    """Fetch creator-uploaded subtitles as WebVTT. Returns {key: path} for the files that exist."""
+    subs_dir.mkdir(parents=True, exist_ok=True)
+    opts = {
+        **_base_opts(cookies_file),
+        "skip_download": True,
+        "writesubtitles": True,
+        "writeautomaticsub": False,
+        "subtitleslangs": list(keys),
+        "subtitlesformat": "vtt",
+        "outtmpl": str(subs_dir / "%(id)s"),
+        "noplaylist": True,
+        # Format selection still runs with skip_download; don't fail just because no video formats.
+        "ignore_no_formats_error": True,
+    }
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=True)
+    except Exception as e:
+        raise YouTubeError(str(e).replace("ERROR: ", "")) from e
+    found = {k: subs_dir / f"{video_id}.{k}.vtt" for k in keys}
+    return {k: p for k, p in found.items() if p.is_file()}
 
 
 def _remove_partials(video_id: str, videos_dir: Path) -> None:

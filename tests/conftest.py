@@ -14,7 +14,7 @@ def now():
 @pytest.fixture
 def settings(tmp_path):
     s = load_settings({"DATA_DIR": str(tmp_path)})
-    for d in (s.videos_dir, s.thumbs_dir):
+    for d in (s.videos_dir, s.thumbs_dir, s.subs_dir):
         d.mkdir(parents=True, exist_ok=True)
     return s
 

@@ -75,5 +75,10 @@ for key, c, title, hours, dur, status, hue in rows:
     else:
         f.write_bytes(b"0")
     repo.set_status(conn, v, "ready", file_path=str(f))
+    if key == "a":  # one clip with creator subtitles (Japanese) for the CC checks
+        s.subs_dir.mkdir(parents=True, exist_ok=True)
+        vtt = s.subs_dir / f"{yid}.ja.vtt"
+        vtt.write_text("WEBVTT\n\n00:00.000 --> 00:06.000\nこんにちは、世界\n", encoding="utf-8")
+        repo.add_subtitle(conn, v, "ja", "日本語", str(vtt))
 repo.record_channel_check(conn, chans[2], now, "Feed request failed with HTTP 500")
 print("seeded", data, "(clips)" if clips else "")
