@@ -38,9 +38,19 @@ CREATE TABLE IF NOT EXISTS videos (
     attempts INTEGER NOT NULL DEFAULT 0,
     next_attempt_at INTEGER NOT NULL DEFAULT 0,
     watched_at INTEGER,
-    position_s REAL NOT NULL DEFAULT 0
+    position_s REAL NOT NULL DEFAULT 0,
+    subs_wanted TEXT,
+    subs_attempts INTEGER NOT NULL DEFAULT 0,
+    subs_next_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS videos_published ON videos(published_at);
+CREATE TABLE IF NOT EXISTS subtitles (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    lang TEXT NOT NULL,
+    label TEXT NOT NULL,
+    path TEXT NOT NULL,
+    PRIMARY KEY (video_id, lang)
+);
 CREATE TABLE IF NOT EXISTS queue (
     video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
     position INTEGER NOT NULL
@@ -60,6 +70,9 @@ def connect(path: Path | str) -> sqlite3.Connection:
 # Columns added after the first release: (table, column, definition).
 MIGRATIONS = [
     ("channels", "unfollowed_at", "INTEGER"),
+    ("videos", "subs_wanted", "TEXT"),
+    ("videos", "subs_attempts", "INTEGER NOT NULL DEFAULT 0"),
+    ("videos", "subs_next_at", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 

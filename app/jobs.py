@@ -62,6 +62,8 @@ def poll_channel(conn: sqlite3.Connection, settings: Settings, channel: sqlite3.
         meta = _meta_or_none(yt, settings, entry.video_id)
         status = _status_from_meta(meta, entry.url, entry.video_id, fallback_shorts, yt)
         repo.set_video_meta(conn, video["id"], meta.duration_s if meta else None, status)
+        if meta is not None and meta.subtitle_langs and status != "skipped":
+            repo.set_subs_wanted(conn, video["id"], meta.subtitle_langs)
         if status != "skipped" and entry.thumbnail_url:
             dest = settings.thumbs_dir / f"{entry.video_id}.jpg"
             try:
@@ -81,6 +83,8 @@ def poll_channel(conn: sqlite3.Connection, settings: Settings, channel: sqlite3.
             continue
         status = _status_from_meta(meta, "", video["youtube_video_id"], False, yt)
         repo.set_video_meta(conn, video["id"], meta.duration_s, status)
+        if meta.subtitle_langs and status == "pending":
+            repo.set_subs_wanted(conn, video["id"], meta.subtitle_langs)
 
     repo.record_channel_check(conn, channel["id"], now, None)
     return new

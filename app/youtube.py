@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -26,6 +26,34 @@ class ChannelInfo:
 class VideoMeta:
     duration_s: int | None
     live_status: str | None
+    subtitle_langs: list[str] = field(default_factory=list)
+
+
+# Creator-uploaded subtitle languages we keep: (label, yt-dlp keys in order of preference).
+# The list order is the order they are offered in.
+WANTED_SUBS: list[tuple[str, tuple[str, ...]]] = [
+    ("日本語", ("ja",)),
+    ("中文 (简体)", ("zh-Hans", "zh-CN", "zh-SG")),
+    ("中文 (繁體)", ("zh-Hant", "zh-TW", "zh-HK")),
+    ("中文", ("zh",)),
+    ("Lietuvių", ("lt",)),
+]
+
+
+def pick_subtitle_langs(subtitles: dict | None) -> list[tuple[str, str]]:
+    """Pick (yt_key, label) pairs from yt-dlp's *manual* subtitles dict, one key per label."""
+    if not subtitles:
+        return []
+    out = []
+    for label, keys in WANTED_SUBS:
+        key = next((k for k in keys if k in subtitles), None)
+        if key:
+            out.append((key, label))
+    return out
+
+
+def subtitle_label(key: str) -> str | None:
+    return next((label for label, keys in WANTED_SUBS if key in keys), None)
 
 
 log = logging.getLogger(__name__)
@@ -117,7 +145,12 @@ def fetch_meta(video_id: str, cookies_file: str | None) -> VideoMeta:
     except Exception as e:
         raise YouTubeError(str(e)) from e
     dur = info.get("duration")
-    return VideoMeta(duration_s=int(dur) if dur else None, live_status=info.get("live_status"))
+    return VideoMeta(
+        duration_s=int(dur) if dur else None,
+        live_status=info.get("live_status"),
+        # Manual subtitles only: automatic_captions are deliberately ignored.
+        subtitle_langs=[k for k, _ in pick_subtitle_langs(info.get("subtitles"))],
+    )
 
 
 def download_thumbnail(url: str, dest: Path) -> None:

@@ -210,6 +210,11 @@ def clear_file(conn: sqlite3.Connection, video_id: int) -> None:
     conn.commit()
 
 
+def set_subs_wanted(conn: sqlite3.Connection, video_id: int, keys: list[str]) -> None:
+    conn.execute("UPDATE videos SET subs_wanted = ? WHERE id = ?", (",".join(keys) or None, video_id))
+    conn.commit()
+
+
 def set_thumbnail(conn: sqlite3.Connection, video_id: int, path: str) -> None:
     conn.execute("UPDATE videos SET thumbnail_path = ? WHERE id = ?", (path, video_id))
     conn.commit()
