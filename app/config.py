@@ -29,6 +29,10 @@ class Settings:
     def thumbs_dir(self) -> Path:
         return self.data_dir / "thumbs"
 
+    @property
+    def subs_dir(self) -> Path:
+        return self.data_dir / "subs"
+
 
 def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     def num(name: str, default: int) -> int:

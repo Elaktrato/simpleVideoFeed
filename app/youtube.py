@@ -191,6 +191,30 @@ def ydl_download_opts(video_id: str, videos_dir: Path, max_height: int, cookies_
     }
 
 
+def download_subtitles(
+    video_id: str, keys: list[str], subs_dir: Path, cookies_file: str | None
+) -> dict[str, Path]:
+    """Fetch creator-uploaded subtitles as WebVTT. Returns {key: path} for the files that exist."""
+    subs_dir.mkdir(parents=True, exist_ok=True)
+    opts = {
+        **_base_opts(cookies_file),
+        "skip_download": True,
+        "writesubtitles": True,
+        "writeautomaticsub": False,
+        "subtitleslangs": list(keys),
+        "subtitlesformat": "vtt",
+        "outtmpl": str(subs_dir / "%(id)s"),
+        "noplaylist": True,
+    }
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=True)
+    except Exception as e:
+        raise YouTubeError(str(e).replace("ERROR: ", "")) from e
+    found = {k: subs_dir / f"{video_id}.{k}.vtt" for k in keys}
+    return {k: p for k, p in found.items() if p.is_file()}
+
+
 def _remove_partials(video_id: str, videos_dir: Path) -> None:
     """Delete every file yt-dlp may have left for this video (.part, .fNNN, .ytdl, …)."""
     for p in videos_dir.glob(f"{video_id}.*"):

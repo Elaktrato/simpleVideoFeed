@@ -6,7 +6,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from app import repo
+from app import repo, youtube
 from app.config import Settings
 from app.feeds import feed_url, is_short_url, parse_feed
 
@@ -126,6 +126,36 @@ def download_one(conn: sqlite3.Connection, settings: Settings, yt, now: int) -> 
     return True
 
 
+def fetch_subtitles_one(conn: sqlite3.Connection, settings: Settings, yt, now: int) -> bool:
+    """Fetch subtitles for the oldest ready video that wants them. False if there was nothing to do.
+
+    Failures are retried with backoff and then given up silently; they never affect the video.
+    """
+    video = repo.claim_subtitle_job(conn, now)
+    if video is None:
+        return False
+    keys = [k for k in video["subs_wanted"].split(",") if k]
+    try:
+        files = yt.download_subtitles(video["youtube_video_id"], keys, settings.subs_dir, settings.cookies_file)
+    except Exception as e:
+        attempts = repo.fail_subtitles(conn, video["id"], now)
+        log.info("subtitles for %s failed (%d): %s", video["youtube_video_id"], attempts, e)
+        return True
+    if repo.get_video(conn, video["id"]) is None:  # deleted meanwhile
+        for p in files.values():
+            _unlink(str(p))
+        return True
+    for key, path in files.items():
+        repo.add_subtitle(conn, video["id"], key, youtube.subtitle_label(key) or key, str(path))
+    repo.finish_subtitles(conn, video["id"])
+    return True
+
+
+def work_once(conn: sqlite3.Connection, settings: Settings, yt, now: int) -> bool:
+    """One unit of background work: a video download first, subtitles only when nothing waits."""
+    return download_one(conn, settings, yt, now) or fetch_subtitles_one(conn, settings, yt, now)
+
+
 def _unlink(path: str | None) -> bool:
     if not path:
         return False
@@ -146,6 +176,8 @@ def cleanup(conn: sqlite3.Connection, settings: Settings, now: int) -> int:
     ).fetchall():
         deleted += _unlink(v["file_path"])
         repo.clear_file(conn, v["id"])
+        for p in repo.delete_subtitles(conn, v["id"]):
+            _unlink(p)
         # Without its file it can never play again: drop it from the queue too.
         conn.execute("DELETE FROM queue WHERE video_id = ?", (v["id"],))
 
@@ -156,6 +188,8 @@ def cleanup(conn: sqlite3.Connection, settings: Settings, now: int) -> int:
     ).fetchall():
         deleted += _unlink(v["file_path"])
         _unlink(v["thumbnail_path"])
+        for p in repo.delete_subtitles(conn, v["id"]):
+            _unlink(p)
         conn.execute(
             "UPDATE videos SET status = 'expired', file_path = NULL, thumbnail_path = NULL WHERE id = ?",
             (v["id"],),

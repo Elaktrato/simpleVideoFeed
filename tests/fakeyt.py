@@ -33,6 +33,8 @@ class FakeYT:
         self.download_errors = {}  # video_id -> list of errors to raise in order
         self.requested = []
         self.downloads = []
+        self.subs_errors = {}    # video_id -> list of errors to raise in order
+        self.subs_requests = []  # (video_id, keys)
 
     def resolve_channel(self, url, cookies_file):
         r = self.channels.get(url)
@@ -62,6 +64,19 @@ class FakeYT:
 
     def download_thumbnail(self, url, dest: Path):
         dest.write_bytes(b"JPG")
+
+    def download_subtitles(self, video_id, keys, subs_dir: Path, cookies_file):
+        self.subs_requests.append((video_id, list(keys)))
+        errs = self.subs_errors.get(video_id)
+        if errs:
+            raise errs.pop(0)
+        subs_dir.mkdir(parents=True, exist_ok=True)
+        out = {}
+        for k in keys:
+            p = subs_dir / f"{video_id}.{k}.vtt"
+            p.write_text("WEBVTT\n\n00:00.000 --> 00:02.000\nこんにちは\n", encoding="utf-8")
+            out[k] = p
+        return out
 
     def download_video(self, video_id, videos_dir: Path, max_height, cookies_file):
         errs = self.download_errors.get(video_id)

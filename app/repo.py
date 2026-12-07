@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from app.youtube import ChannelInfo
+from app.youtube import WANTED_SUBS, ChannelInfo
 
 
 class AlreadyAdded(Exception):
@@ -138,6 +138,13 @@ def delete_channel(conn: sqlite3.Connection, channel_id: int, only_if_unfollowed
         "SELECT file_path, thumbnail_path FROM videos WHERE channel_id = ?", (channel_id,)
     ):
         paths += [p for p in (r["file_path"], r["thumbnail_path"]) if p]
+    paths += [
+        r["path"]
+        for r in conn.execute(
+            "SELECT s.path FROM subtitles s JOIN videos v ON v.id = s.video_id WHERE v.channel_id = ?",
+            (channel_id,),
+        )
+    ]
     conn.execute("DELETE FROM channels WHERE id = ?", (channel_id,))
     conn.commit()
     return paths
@@ -213,6 +220,59 @@ def clear_file(conn: sqlite3.Connection, video_id: int) -> None:
 def set_subs_wanted(conn: sqlite3.Connection, video_id: int, keys: list[str]) -> None:
     conn.execute("UPDATE videos SET subs_wanted = ? WHERE id = ?", (",".join(keys) or None, video_id))
     conn.commit()
+
+
+SUBS_MAX_ATTEMPTS = 3
+SUBS_RETRY_BASE = 1800  # 30 min, doubling
+
+
+def claim_subtitle_job(conn: sqlite3.Connection, now: int) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM videos WHERE status = 'ready' AND file_path IS NOT NULL AND subs_wanted IS NOT NULL"
+        " AND subs_attempts < ? AND subs_next_at <= ? ORDER BY published_at ASC LIMIT 1",
+        (SUBS_MAX_ATTEMPTS, now),
+    ).fetchone()
+
+
+def add_subtitle(conn: sqlite3.Connection, video_id: int, lang: str, label: str, path: str) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO subtitles (video_id, lang, label, path) VALUES (?, ?, ?, ?)",
+        (video_id, lang, label, path),
+    )
+    conn.commit()
+
+
+def finish_subtitles(conn: sqlite3.Connection, video_id: int) -> None:
+    conn.execute("UPDATE videos SET subs_wanted = NULL WHERE id = ?", (video_id,))
+    conn.commit()
+
+
+def fail_subtitles(conn: sqlite3.Connection, video_id: int, now: int) -> int:
+    conn.execute("UPDATE videos SET subs_attempts = subs_attempts + 1 WHERE id = ?", (video_id,))
+    attempts = conn.execute("SELECT subs_attempts FROM videos WHERE id = ?", (video_id,)).fetchone()[0]
+    if attempts >= SUBS_MAX_ATTEMPTS:
+        conn.execute("UPDATE videos SET subs_wanted = NULL WHERE id = ?", (video_id,))
+    else:
+        conn.execute(
+            "UPDATE videos SET subs_next_at = ? WHERE id = ?",
+            (now + SUBS_RETRY_BASE * 2 ** (attempts - 1), video_id),
+        )
+    conn.commit()
+    return attempts
+
+
+def subtitles_for(conn: sqlite3.Connection, video_id: int) -> list[sqlite3.Row]:
+    order = {k: i for i, (_, keys) in enumerate(WANTED_SUBS) for k in keys}
+    rows = conn.execute("SELECT * FROM subtitles WHERE video_id = ?", (video_id,)).fetchall()
+    return sorted(rows, key=lambda r: order.get(r["lang"], 99))
+
+
+def delete_subtitles(conn: sqlite3.Connection, video_id: int) -> list[str]:
+    """Forget a video's subtitles; returns their file paths to unlink."""
+    paths = [r["path"] for r in conn.execute("SELECT path FROM subtitles WHERE video_id = ?", (video_id,))]
+    conn.execute("DELETE FROM subtitles WHERE video_id = ?", (video_id,))
+    conn.execute("UPDATE videos SET subs_wanted = NULL WHERE id = ?", (video_id,))
+    return paths
 
 
 def set_thumbnail(conn: sqlite3.Connection, video_id: int, path: str) -> None:
