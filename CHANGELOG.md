@@ -4,6 +4,8 @@ All notable changes to this project are listed here. Versions follow [Semantic V
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-07
+
 ### Added
 - Subtitles: Japanese, Mandarin (Simplified/Traditional) and Lithuanian, only when the creator uploaded them. A **CC** button in the player turns them on; the chosen language is remembered per device. Fetched after the video downloads and never delays it. Applies to videos found after this update.
 
