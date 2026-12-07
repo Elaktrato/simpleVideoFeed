@@ -235,6 +235,28 @@ input[type=text]:focus-visible, select:focus-visible { border-color: var(--blue)
   font: 500 12px var(--font-mono); color: var(--fg-dim); flex: none;
 }
 #player .mini .q:hover { color: var(--fg); background: rgba(255, 255, 255, .06); }
+#player .cc {
+  flex: none; height: 30px; min-width: 38px; padding: 0 8px; border-radius: 8px; cursor: pointer;
+  font: 700 12px var(--font-mono); letter-spacing: .04em; color: var(--fg-dim);
+  background: none; border: 1.5px solid var(--line);
+}
+#player .cc:hover { color: var(--fg); border-color: var(--muted); }
+#player .cc.on { color: var(--bg); background: var(--cyan); border-color: var(--cyan); }
+#player .mini .cc { align-self: center; }
+#player .ccmenu {
+  position: fixed; z-index: 60; min-width: 170px; padding: 6px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .5); display: flex; flex-direction: column;
+}
+#player .ccmenu[hidden] { display: none; }
+#player .ccmenu button {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 0 12px;
+  background: none; border: 0; border-radius: 8px; color: var(--fg); font: 500 14px var(--font-ui); cursor: pointer; text-align: left;
+}
+#player .ccmenu button:hover { background: rgba(255, 255, 255, .06); }
+#player .ccmenu button[aria-checked="true"] { color: var(--cyan); }
+#player .ccmenu button[aria-checked="true"]::after { content: "✓"; }
+#video::cue { font-family: var(--font-ui); background: rgba(22, 22, 30, .78); color: var(--fg); }
 #player .play {
   width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none;
   background: var(--fg); color: var(--bg);

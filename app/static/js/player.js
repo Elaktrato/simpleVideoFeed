@@ -33,6 +33,80 @@
 
   const toast = (msg, opts) => window.Toast?.show(msg, opts);
 
+  // ---- subtitles ----
+  const SUB_KEY = "svf.subLang"; // remembered per device: a language key, or "off"
+  const ccMenu = $(".ccmenu");
+  function subPref() {
+    try { return localStorage.getItem(SUB_KEY) || "off"; } catch (e) { return "off"; }
+  }
+  function setSubPref(v) {
+    try { localStorage.setItem(SUB_KEY, v); } catch (e) { /* private mode: not remembered */ }
+  }
+  // Replace the <track>s of the single <video> with this item's subtitles (never recreates the video).
+  function setTracks(item) {
+    video.querySelectorAll("track").forEach((t) => t.remove());
+    for (const s of (item && item.subs) || []) {
+      const t = document.createElement("track");
+      t.kind = "subtitles";
+      t.srclang = s.lang;
+      t.label = s.label;
+      t.src = s.src;
+      video.append(t);
+    }
+    showSub(subPref());
+  }
+  function showSub(lang) {
+    for (const t of video.textTracks) t.mode = t.language === lang ? "showing" : "disabled";
+    renderCC();
+  }
+  const showingSub = () => [...video.textTracks].find((t) => t.mode === "showing")?.language || null;
+  function renderCC() {
+    const cur = current();
+    const has = !!(cur && cur.id === loadedId && cur.subs && cur.subs.length);
+    const on = has && !!showingSub();
+    root.querySelectorAll('[data-p="cc"]').forEach((b) => {
+      b.hidden = !has;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    if (!has) ccMenu.hidden = true;
+  }
+  function pickSub(lang) {
+    setSubPref(lang || "off");
+    showSub(lang || "off");
+    ccMenu.hidden = true;
+  }
+  function tapCC(btn) {
+    const cur = current();
+    if (!cur || !cur.subs || !cur.subs.length) return;
+    if (cur.subs.length === 1) {
+      pickSub(showingSub() ? "off" : cur.subs[0].lang);
+      return;
+    }
+    if (!ccMenu.hidden) { ccMenu.hidden = true; return; }
+    const now = showingSub();
+    const item = (lang, label) => {
+      const b = el("button", null, label);
+      b.type = "button";
+      b.setAttribute("role", "menuitemradio");
+      b.setAttribute("aria-checked", String((now || "off") === (lang || "off")));
+      b.dataset.p = "cc-pick";
+      b.dataset.lang = lang;
+      return b;
+    };
+    ccMenu.replaceChildren(item("", "Off"), ...cur.subs.map((s) => item(s.lang, s.label)));
+    ccMenu.hidden = false;
+    const r = btn.getBoundingClientRect();
+    const w = ccMenu.offsetWidth, h = ccMenu.offsetHeight;
+    ccMenu.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + "px";
+    ccMenu.style.top = (r.top - h - 8 > 8 ? r.top - h - 8 : r.bottom + 8) + "px";
+    ccMenu.querySelector('[aria-checked="true"]')?.focus();
+  }
+  document.addEventListener("click", (e) => {
+    if (!ccMenu.hidden && !e.target.closest(".ccmenu") && !e.target.closest('[data-p="cc"]')) ccMenu.hidden = true;
+  });
+  video.textTracks.addEventListener("change", renderCC); // Chrome's own CC menu
+
   async function api(method, url, body, { keepalive = false } = {}) {
     const res = await fetch(url, {
       method,
@@ -117,6 +191,7 @@
     retry = null;
     video.pause();
     video.removeAttribute("src");
+    setTracks(null);
     video.load();
     switching = false;
     if (navigator.mediaSession) navigator.mediaSession.metadata = null;
@@ -130,6 +205,7 @@
     lastPos = lastTime = start;
     switching = true;
     setSrc(item.src, item.id, start);
+    setTracks(item);
     wantPlay = !!autoplay;
     if (autoplay) video.play().catch(() => {});
     setMediaSession(item);
@@ -265,6 +341,7 @@
     });
     renderPlayState();
     renderProgress();
+    renderCC();
 
     // Up next: everything but the current item, in queue order. Moves never swap with the current item.
     list.replaceChildren();
@@ -496,6 +573,8 @@
       case "done": done().catch(fail); break;
       case "up": case "down":
         op(() => api("POST", `/api/queue/${id}/move`, { direction: b.dataset.p })).catch(fail); break;
+      case "cc": tapCC(b); break;
+      case "cc-pick": pickSub(b.dataset.lang); break;
       case "unfollow":
         if (window.TwoTap ? window.TwoTap.arm(b, "Unfollow?") : true) {
           unfollow(Number(b.dataset.channel), b.dataset.name || "channel").catch(fail);
@@ -507,6 +586,11 @@
   });
 
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !ccMenu.hidden) {
+      e.preventDefault();
+      ccMenu.hidden = true;
+      return;
+    }
     // In fullscreen, Escape belongs to the browser (exit fullscreen), not to the sheet.
     if (e.key === "Escape" && sheet.classList.contains("open") && !document.fullscreenElement) {
       e.preventDefault();

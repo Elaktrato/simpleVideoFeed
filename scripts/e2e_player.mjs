@@ -603,6 +603,32 @@ await step("19. card unfollow asks to confirm", async () => {
   await bp.keyboard.press("Escape");
 });
 
+// 21. Subtitles: CC appears only with subtitles, turns a track on, and the choice is remembered.
+await step("21. subtitles CC", async () => {
+  await bp.evaluate(() => { try { localStorage.removeItem("svf.subLang"); } catch (e) {} });
+  await fresh([ids.a, ids.b], { play: true });
+  await bPlaying(ids.a);
+  const el0 = await bp.evaluate(() => { window.__v21 = document.getElementById("video"); return true; });
+  const cc = bp.locator('#player .mini [data-p="cc"]');
+  ok("21. CC visible for a video with subtitles", await cc.isVisible());
+  const showing = () => bp.evaluate(() => [...document.getElementById("video").textTracks].filter((t) => t.mode === "showing").map((t) => t.language));
+  ok("21. off by default", (await showing()).length === 0, JSON.stringify(await showing()));
+  await cc.click();
+  await bp.waitForTimeout(200);
+  ok("21. tap turns Japanese on", JSON.stringify(await showing()) === JSON.stringify(["ja"]), JSON.stringify(await showing()));
+  ok("21. choice remembered", (await bp.evaluate(() => localStorage.getItem("svf.subLang"))) === "ja");
+  await bRewind(); // the clips are only 6 s long
+  await bp.evaluate(() => window.Player.skip());
+  await bPlaying(ids.b);
+  ok("21. no CC for a video without subtitles", !(await cc.isVisible()));
+  ok("21. old tracks removed, same <video>", await bp.evaluate(() =>
+    document.getElementById("video").querySelectorAll("track").length === 0 && document.getElementById("video") === window.__v21));
+  await bp.evaluate((id) => window.Player.playNow(id), ids.a);
+  await bPlaying(ids.a);
+  await bp.waitForTimeout(300);
+  ok("21. remembered language comes back on its own", JSON.stringify(await showing()) === JSON.stringify(["ja"]), JSON.stringify(await showing()));
+});
+
 // 20. Unfollow from the player: the playing video keeps playing, the channel's other items leave.
 await step("20. unfollow from the sheet", async () => {
   await fresh([ids.b, ids.c], { play: true });
