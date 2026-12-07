@@ -207,7 +207,12 @@ def create_app(
                 "ready": r["status"] == "ready" and r["file_path"] is not None,
                 "src": f"/media/{r['youtube_video_id']}.mp4" if r["file_path"] else None,
                 "subs": [
-                    {"lang": s["lang"], "label": s["label"], "src": f"/subs/{r['youtube_video_id']}/{s['lang']}.vtt"}
+                    {
+                        "lang": s["lang"],
+                        "group": youtube.subtitle_group(s["lang"]) or s["lang"],
+                        "label": s["label"],
+                        "src": f"/subs/{r['youtube_video_id']}/{s['lang']}.vtt",
+                    }
                     for s in repo.subtitles_for(conn, r["id"])
                 ],
             }

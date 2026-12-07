@@ -40,20 +40,43 @@ WANTED_SUBS: list[tuple[str, tuple[str, ...]]] = [
 ]
 
 
+def _subtitle_entry(key: str) -> tuple[int, int] | None:
+    """(group index, preference) for a yt-dlp subtitle key, or None if it isn't wanted.
+
+    Exact keys first; named tracks (yt-dlp keys like "ja-<name>" / "zh-Hant-<name>") match by the
+    longest known prefix, so "zh-Hant-x" is Traditional and not the bare "zh" group.
+    """
+    if key.endswith("-orig"):  # yt-dlp's marker for auto-generated "original language" captions
+        return None
+    best = None
+    for gi, (_, keys) in enumerate(WANTED_SUBS):
+        for pi, k in enumerate(keys):
+            if key == k:
+                return (gi, pi)
+            if key.startswith(k + "-") and (best is None or len(k) > best[2]):
+                best = (gi, len(keys) + pi, len(k))
+    return best[:2] if best else None
+
+
 def pick_subtitle_langs(subtitles: dict | None) -> list[tuple[str, str]]:
     """Pick (yt_key, label) pairs from yt-dlp's *manual* subtitles dict, one key per label."""
-    if not subtitles:
-        return []
-    out = []
-    for label, keys in WANTED_SUBS:
-        key = next((k for k in keys if k in subtitles), None)
-        if key:
-            out.append((key, label))
-    return out
+    chosen: dict[int, tuple[int, str]] = {}
+    for key in subtitles or {}:
+        e = _subtitle_entry(key)
+        if e and (e[0] not in chosen or e[1] < chosen[e[0]][0]):
+            chosen[e[0]] = (e[1], key)
+    return [(chosen[gi][1], WANTED_SUBS[gi][0]) for gi in sorted(chosen)]
+
+
+def subtitle_group(key: str) -> str | None:
+    """Stable id of the language group a key belongs to (its first key), e.g. zh-CN -> zh-Hans."""
+    e = _subtitle_entry(key)
+    return WANTED_SUBS[e[0]][1][0] if e else None
 
 
 def subtitle_label(key: str) -> str | None:
-    return next((label for label, keys in WANTED_SUBS if key in keys), None)
+    e = _subtitle_entry(key)
+    return WANTED_SUBS[e[0]][0] if e else None
 
 
 log = logging.getLogger(__name__)
@@ -205,6 +228,8 @@ def download_subtitles(
         "subtitlesformat": "vtt",
         "outtmpl": str(subs_dir / "%(id)s"),
         "noplaylist": True,
+        # Format selection still runs with skip_download; don't fail just because no video formats.
+        "ignore_no_formats_error": True,
     }
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:

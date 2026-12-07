@@ -207,5 +207,39 @@ def test_queue_json_includes_subs(env, settings, now):
     jobs.fetch_subtitles_one(db, settings, yt, now)
     repo.queue_add(db, [a, b])
     q = client.get("/api/queue").json()
-    assert q[0]["subs"] == [{"lang": "ja", "label": "日本語", "src": "/subs/s1/ja.vtt"}]
+    assert q[0]["subs"] == [{"lang": "ja", "group": "ja", "label": "日本語", "src": "/subs/s1/ja.vtt"}]
     assert q[1]["subs"] == []
+
+
+# ---------- final review fixes ----------
+
+def test_pick_subtitle_langs_named_tracks():
+    got = youtube.pick_subtitle_langs({"ja-JSKu1lH1m2o": [{}], "zh-Hant-abc": [{}], "lt-x": [{}]})
+    assert got == [("ja-JSKu1lH1m2o", "日本語"), ("zh-Hant-abc", "中文 (繁體)"), ("lt-x", "Lietuvių")]
+
+
+def test_pick_subtitle_langs_exact_beats_named():
+    assert youtube.pick_subtitle_langs({"ja-abc": [{}], "ja": [{}]}) == [("ja", "日本語")]
+
+
+def test_subtitle_group_is_shared_across_variants():
+    assert youtube.subtitle_group("zh-CN") == youtube.subtitle_group("zh-Hans") == "zh-Hans"
+    assert youtube.subtitle_group("zh-TW") == youtube.subtitle_group("zh-Hant-abc") == "zh-Hant"
+    assert youtube.subtitle_group("ja-xyz") == "ja"
+    assert youtube.subtitle_group("en") is None
+
+
+def test_queue_json_subs_have_group(env, settings, now):
+    client, db, yt = env
+    c = make_channel(db, now)
+    a = ready_with_subs(db, settings, c, "s1", now, keys=["zh-CN"])
+    jobs.fetch_subtitles_one(db, settings, yt, now)
+    repo.queue_add(db, [a])
+    s = client.get("/api/queue").json()[0]["subs"][0]
+    assert s == {"lang": "zh-CN", "group": "zh-Hans", "label": "中文 (简体)", "src": "/subs/s1/zh-CN.vtt"}
+
+
+def test_download_subtitles_ignores_missing_formats(ydl, tmp_path):  # noqa: F811
+    ydl.info = {}
+    youtube.download_subtitles("abc", ["ja"], tmp_path, None)
+    assert ydl.last_opts["ignore_no_formats_error"] is True

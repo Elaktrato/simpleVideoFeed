@@ -262,9 +262,11 @@ def fail_subtitles(conn: sqlite3.Connection, video_id: int, now: int) -> int:
 
 
 def subtitles_for(conn: sqlite3.Connection, video_id: int) -> list[sqlite3.Row]:
-    order = {k: i for i, (_, keys) in enumerate(WANTED_SUBS) for k in keys}
+    from app.youtube import subtitle_group
+
+    order = {keys[0]: i for i, (_, keys) in enumerate(WANTED_SUBS)}
     rows = conn.execute("SELECT * FROM subtitles WHERE video_id = ?", (video_id,)).fetchall()
-    return sorted(rows, key=lambda r: order.get(r["lang"], 99))
+    return sorted(rows, key=lambda r: order.get(subtitle_group(r["lang"]) or "", 99))
 
 
 def delete_subtitles(conn: sqlite3.Connection, video_id: int) -> list[str]:

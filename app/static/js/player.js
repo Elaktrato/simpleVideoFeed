@@ -48,7 +48,7 @@
     for (const s of (item && item.subs) || []) {
       const t = document.createElement("track");
       t.kind = "subtitles";
-      t.srclang = s.lang;
+      t.srclang = s.group || s.lang; // the language group, so zh-CN and zh-Hans count as one choice
       t.label = s.label;
       t.src = s.src;
       video.append(t);
@@ -80,7 +80,7 @@
     const cur = current();
     if (!cur || !cur.subs || !cur.subs.length) return;
     if (cur.subs.length === 1) {
-      pickSub(showingSub() ? "off" : cur.subs[0].lang);
+      pickSub(showingSub() ? "off" : cur.subs[0].group || cur.subs[0].lang);
       return;
     }
     if (!ccMenu.hidden) { ccMenu.hidden = true; return; }
@@ -94,7 +94,7 @@
       b.dataset.lang = lang;
       return b;
     };
-    ccMenu.replaceChildren(item("", "Off"), ...cur.subs.map((s) => item(s.lang, s.label)));
+    ccMenu.replaceChildren(item("", "Off"), ...cur.subs.map((s) => item(s.group || s.lang, s.label)));
     ccMenu.hidden = false;
     const r = btn.getBoundingClientRect();
     const w = ccMenu.offsetWidth, h = ccMenu.offsetHeight;
@@ -154,8 +154,12 @@
       if (loadedId !== null) unload();
     } else if (cur.id !== loadedId) {
       load(cur, autoplay);
-    } else if (resync) {
-      resyncPosition(cur);
+    } else {
+      if (resync) resyncPosition(cur);
+      // Subtitles can arrive after the video was loaded (they're fetched once downloads are idle).
+      const want = (cur.subs || []).map((s) => s.src).join("|");
+      const have = [...video.querySelectorAll("track")].map((t) => t.getAttribute("src")).join("|");
+      if (want !== have) setTracks(cur);
     }
     render();
     schedulePoll();
