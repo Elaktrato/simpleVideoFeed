@@ -283,3 +283,10 @@ def test_card_menu_has_unfollow(env, settings, now):
 def test_player_sheet_has_unfollow_button(env):
     client, _ = env
     assert 'data-p="unfollow"' in client.get("/").text
+
+
+def test_player_has_cc_buttons(env):
+    client, _ = env
+    html = client.get("/").text
+    assert html.count('data-p="cc"') == 2
+    assert 'class="ccmenu"' in html
