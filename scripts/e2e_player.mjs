@@ -656,6 +656,44 @@ await step("21b. late subtitles + language variants", async () => {
   sql("DELETE FROM subtitles WHERE video_id = ?", ids.b);
 });
 
+// 21c. Several languages: the CC menu, picking one, the menu closing when the video changes, and the sheet's CC.
+await step("21c. CC menu and sheet CC", async () => {
+  const subsFile = join(DATA_DIR, "subs", "demoa000000.ja.vtt");
+  sql("DELETE FROM subtitles WHERE video_id IN (?, ?)", ids.a, ids.b);
+  sql("INSERT INTO subtitles (video_id, lang, label, path) VALUES (?, 'ja', '日本語', ?)", ids.a, subsFile);
+  sql("INSERT INTO subtitles (video_id, lang, label, path) VALUES (?, 'lt', 'Lietuvių', ?)", ids.a, subsFile);
+  sql("INSERT INTO subtitles (video_id, lang, label, path) VALUES (?, 'ja', '日本語', ?)", ids.b, subsFile);
+  await bp.evaluate(() => { try { localStorage.setItem("svf.subLang", "off"); } catch (e) {} });
+  await fresh([ids.a, ids.b], { play: true });
+  await bPlaying(ids.a);
+  const showing = () => bp.evaluate(() => [...document.getElementById("video").textTracks].filter((t) => t.mode === "showing").map((t) => t.label));
+  const menu = bp.locator("#player .ccmenu");
+  await bp.locator('#player .mini [data-p="cc"]').click();
+  ok("21c. two languages open a menu", await menu.isVisible());
+  const items = await menu.locator("button").allTextContents();
+  ok("21c. menu lists Off and both languages", JSON.stringify(items.map((t) => t.replace("✓", "").trim())) === JSON.stringify(["Off", "日本語", "Lietuvių"]), JSON.stringify(items));
+  await menu.locator("button", { hasText: "Lietuvių" }).click();
+  ok("21c. picking closes the menu", !(await menu.isVisible()));
+  ok("21c. picked language shows", JSON.stringify(await showing()) === JSON.stringify(["Lietuvių"]), JSON.stringify(await showing()));
+  ok("21c. picked language remembered", (await bp.evaluate(() => localStorage.getItem("svf.subLang"))) === "lt");
+  await bp.locator('#player .mini [data-p="cc"]').click();
+  ok("21c. menu open again", await menu.isVisible());
+  await bRewind();
+  await bp.evaluate(() => window.Player.skip());
+  await bPlaying(ids.b);
+  ok("21c. menu closes when the video changes", !(await menu.isVisible()));
+  ok("21c. b has no Lithuanian, so it starts off", (await showing()).length === 0, JSON.stringify(await showing()));
+  await bp.evaluate(() => window.Player.expand());
+  const sheetCC = bp.locator('#player .sh-ctl [data-p="cc"]');
+  ok("21c. sheet shows CC", await sheetCC.isVisible());
+  await sheetCC.click();
+  await bp.waitForTimeout(200);
+  ok("21c. sheet CC turns subtitles on", JSON.stringify(await showing()) === JSON.stringify(["日本語"]), JSON.stringify(await showing()));
+  await bp.evaluate(() => window.Player.collapse());
+  sql("DELETE FROM subtitles WHERE video_id IN (?, ?)", ids.a, ids.b);
+  sql("INSERT INTO subtitles (video_id, lang, label, path) VALUES (?, 'ja', '日本語', ?)", ids.a, subsFile);
+});
+
 // 20. Unfollow from the player: the playing video keeps playing, the channel's other items leave.
 await step("20. unfollow from the sheet", async () => {
   await fresh([ids.b, ids.c], { play: true });

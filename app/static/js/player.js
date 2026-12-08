@@ -43,7 +43,10 @@
     try { localStorage.setItem(SUB_KEY, v); } catch (e) { /* private mode: not remembered */ }
   }
   // Replace the <track>s of the single <video> with this item's subtitles (never recreates the video).
+  let tracksGen = 0;
   function setTracks(item) {
+    ccMenu.hidden = true; // the menu lists the previous video's languages
+    const gen = ++tracksGen;
     video.querySelectorAll("track").forEach((t) => t.remove());
     for (const s of (item && item.subs) || []) {
       const t = document.createElement("track");
@@ -54,6 +57,9 @@
       video.append(t);
     }
     showSub(subPref());
+    // Chrome runs its own automatic subtitle selection right after tracks are added and can switch
+    // tracks on (even several); apply our choice again once that has happened.
+    setTimeout(() => { if (gen === tracksGen) showSub(subPref()); }, 0);
   }
   function showSub(lang) {
     for (const t of video.textTracks) t.mode = t.language === lang ? "showing" : "disabled";
