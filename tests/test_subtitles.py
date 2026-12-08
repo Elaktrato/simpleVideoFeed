@@ -243,3 +243,69 @@ def test_download_subtitles_ignores_missing_formats(ydl, tmp_path):  # noqa: F81
     ydl.info = {}
     youtube.download_subtitles("abc", ["ja"], tmp_path, None)
     assert ydl.last_opts["ignore_no_formats_error"] is True
+
+
+# ---------- follow-ups (v1.3.1) ----------
+
+def test_fetch_discards_files_if_video_was_cleaned_meanwhile(conn, settings, now):
+    c = make_channel(conn, now)
+    v = ready_with_subs(conn, settings, c, "s1", now, keys=["ja"])
+
+    class YT(FakeYT):
+        def download_subtitles(self, video_id, keys, subs_dir, cookies_file):
+            out = super().download_subtitles(video_id, keys, subs_dir, cookies_file)
+            repo.clear_file(conn, v)  # cleanup ran while yt-dlp was fetching
+            return out
+
+    assert jobs.fetch_subtitles_one(conn, settings, YT(), now) is True
+    assert repo.subtitles_for(conn, v) == []
+    assert list(settings.subs_dir.glob("s1.*")) == []
+
+
+def test_failed_fetch_leaves_no_stray_files(conn, settings, now):
+    c = make_channel(conn, now)
+    ready_with_subs(conn, settings, c, "s1", now, keys=["ja", "lt"])
+
+    class YT(FakeYT):
+        def download_subtitles(self, video_id, keys, subs_dir, cookies_file):
+            (subs_dir / f"{video_id}.ja.vtt").write_text("WEBVTT\n")  # first language written...
+            raise YouTubeError("429")  # ...then the second one failed
+
+    jobs.fetch_subtitles_one(conn, settings, YT(), now)
+    assert list(settings.subs_dir.glob("s1.*")) == []
+
+
+def test_successful_fetch_removes_non_vtt_leftovers(conn, settings, now):
+    c = make_channel(conn, now)
+    v = ready_with_subs(conn, settings, c, "s1", now, keys=["ja", "lt"])
+
+    class YT(FakeYT):
+        def download_subtitles(self, video_id, keys, subs_dir, cookies_file):
+            out = super().download_subtitles(video_id, ["ja"], subs_dir, cookies_file)
+            (subs_dir / f"{video_id}.lt.json3").write_text("{}")  # no vtt offered for lt
+            return out
+
+    jobs.fetch_subtitles_one(conn, settings, YT(), now)
+    assert sorted(p.name for p in settings.subs_dir.glob("s1.*")) == ["s1.ja.vtt"]
+    assert [r["lang"] for r in repo.subtitles_for(conn, v)] == ["ja"]
+
+
+def test_claim_subtitle_job_is_exclusive(settings, now):
+    from app.db import connect, init_db
+
+    a = connect(settings.db_path)
+    init_db(a)
+    b = connect(settings.db_path)
+    c = make_channel(a, now)
+    ready_with_subs(a, settings, c, "s1", now, keys=["ja"])
+    assert repo.claim_subtitle_job(a, now) is not None
+    assert repo.claim_subtitle_job(b, now) is None
+    a.close()
+    b.close()
+
+
+def test_no_subtitle_fetch_for_unfollowed_channels(conn, settings, now):
+    c = make_channel(conn, now)
+    ready_with_subs(conn, settings, c, "s1", now, keys=["ja"])
+    repo.unfollow_channel(conn, c, None, now)
+    assert jobs.fetch_subtitles_one(conn, settings, FakeYT(), now) is False

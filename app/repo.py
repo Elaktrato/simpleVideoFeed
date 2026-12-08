@@ -226,12 +226,22 @@ SUBS_MAX_ATTEMPTS = 3
 SUBS_RETRY_BASE = 1800  # 30 min, doubling
 
 
+SUBS_LEASE = 600  # a claimed job isn't handed to another worker for 10 min
+
+
 def claim_subtitle_job(conn: sqlite3.Connection, now: int) -> sqlite3.Row | None:
-    return conn.execute(
-        "SELECT * FROM videos WHERE status = 'ready' AND file_path IS NOT NULL AND subs_wanted IS NOT NULL"
-        " AND subs_attempts < ? AND subs_next_at <= ? ORDER BY published_at ASC LIMIT 1",
-        (SUBS_MAX_ATTEMPTS, now),
+    """Atomically pick the oldest ready video that wants subtitles (followed channels only)."""
+    row = conn.execute(
+        "UPDATE videos SET subs_next_at = ? WHERE id = ("
+        "  SELECT v.id FROM videos v JOIN channels c ON c.id = v.channel_id"
+        "  WHERE v.status = 'ready' AND v.file_path IS NOT NULL AND v.subs_wanted IS NOT NULL"
+        "  AND v.subs_attempts < ? AND v.subs_next_at <= ? AND c.unfollowed_at IS NULL"
+        "  ORDER BY v.published_at ASC LIMIT 1"
+        ") AND subs_next_at <= ? RETURNING *",
+        (now + SUBS_LEASE, SUBS_MAX_ATTEMPTS, now, now),
     ).fetchone()
+    conn.commit()
+    return row
 
 
 def add_subtitle(conn: sqlite3.Connection, video_id: int, lang: str, label: str, path: str) -> None:
