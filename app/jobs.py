@@ -134,21 +134,37 @@ def fetch_subtitles_one(conn: sqlite3.Connection, settings: Settings, yt, now: i
     video = repo.claim_subtitle_job(conn, now)
     if video is None:
         return False
+    yid = video["youtube_video_id"]
     keys = [k for k in video["subs_wanted"].split(",") if k]
     try:
-        files = yt.download_subtitles(video["youtube_video_id"], keys, settings.subs_dir, settings.cookies_file)
+        files = yt.download_subtitles(yid, keys, settings.subs_dir, settings.cookies_file)
     except Exception as e:
+        _remove_stray_subs(conn, settings, video["id"], yid)  # e.g. the languages written before the error
         attempts = repo.fail_subtitles(conn, video["id"], now)
-        log.info("subtitles for %s failed (%d): %s", video["youtube_video_id"], attempts, e)
+        log.info("subtitles for %s failed (%d): %s", yid, attempts, e)
         return True
-    if repo.get_video(conn, video["id"]) is None:  # deleted meanwhile
+    current = repo.get_video(conn, video["id"])
+    if current is None or current["status"] != "ready" or not current["file_path"]:
+        # Deleted, expired or cleaned up while fetching: nothing will ever show these files.
         for p in files.values():
             _unlink(str(p))
+        _remove_stray_subs(conn, settings, video["id"], yid)
+        if current is not None:
+            repo.finish_subtitles(conn, video["id"])
         return True
     for key, path in files.items():
         repo.add_subtitle(conn, video["id"], key, youtube.subtitle_label(key) or key, str(path))
     repo.finish_subtitles(conn, video["id"])
+    _remove_stray_subs(conn, settings, video["id"], yid)  # e.g. a non-vtt fallback format
     return True
+
+
+def _remove_stray_subs(conn: sqlite3.Connection, settings: Settings, video_id: int, yid: str) -> None:
+    """Delete files in subs_dir for this video that no subtitles row points at."""
+    keep = {Path(r["path"]).name for r in repo.subtitles_for(conn, video_id)}
+    for p in settings.subs_dir.glob(f"{yid}.*"):
+        if p.name not in keep:
+            p.unlink(missing_ok=True)
 
 
 def work_once(conn: sqlite3.Connection, settings: Settings, yt, now: int) -> bool:
