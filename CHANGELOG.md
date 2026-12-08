@@ -4,6 +4,8 @@ All notable changes to this project are listed here. Versions follow [Semantic V
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-08
+
 ### Fixed
 - Chrome's automatic subtitle selection could switch subtitles on by itself (sometimes two languages at once) right after a video loaded; your CC choice now always wins.
 - The CC menu closes when the video changes, so it never offers the previous video's languages.
